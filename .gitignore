@@ -1,0 +1,15 @@
+# R History and Environment
+.Rhistory
+.Rapp.history
+.RData
+.Ruserdata
+
+# Model Weights
+*.rds
+
+# RStudio
+.Rproj.user/
+
+# OS Generated
+.DS_Store
+Thumbs.db

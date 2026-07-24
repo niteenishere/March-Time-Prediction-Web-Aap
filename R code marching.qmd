@@ -1,0 +1,453 @@
+---
+title: "Route March Time Prediction"
+author: "Google"
+format: html
+editor: visual
+---
+
+## Quarto
+
+Quarto enables you to weave together content and executable code into a finished document. To learn more about Quarto see <https://quarto.org>.
+
+```{r}
+library(dplyr)
+
+generate_military_march_data <- function(n_samples = 1000, seed = 42) {
+  set.seed(seed)
+  
+  # 1. Route & Gear Features
+  distance <- runif(n_samples, min = 5, max = 30) 
+  elevation <- distance * runif(n_samples, min = 10, max = 60) 
+  pack_weight <- rnorm(n_samples, mean = 25, sd = 5) 
+  terrain <- sample(c(1.0, 1.2, 1.5), size = n_samples, replace = TRUE, prob = c(0.6, 0.3, 0.1))
+  
+  # 2. Environmental Features
+  weather <- sample(c('Sunny', 'Rainy', 'Snowy'), size = n_samples, replace = TRUE, prob = c(0.6, 0.25, 0.15))
+  wind_speed <- runif(n_samples, min = 0, max = 50) 
+  
+  # 3. March Group Size
+  group_size <- sample(c(12, 25, 32, 40, 80), size = n_samples, replace = TRUE, prob = c(0.2, 0.3, 0.2, 0.2, 0.1))
+  
+  # 4. Calculate Slope
+  slope <- (elevation / 1000) / distance
+  
+  # 5. Tobler's Hiking Function for Base Speed (km/h)
+  base_speed <- 6 * exp(-3.5 * abs(slope + 0.05))
+  
+  # 6. Apply Multipliers and Penalties
+  weight_penalty <- 1 - (pack_weight * 0.01)
+  
+  weather_multiplier <- case_when(
+    weather == 'Rainy' ~ 1.25,
+    weather == 'Snowy' ~ 1.60,
+    TRUE ~ 1.00
+  )
+  
+  wind_penalty <- 1 - (0.002 * (wind_speed ^ 1.5))
+  wind_penalty <- pmin(pmax(wind_penalty, 0.6), 1.0) # Equivalent to np.clip
+  
+  group_multiplier <- 1.0 + (0.04 * log(group_size / 10.0))
+  group_multiplier <- pmax(group_multiplier, 1.0)
+  
+  # 7. Compute Final Speed and Total Marching Time
+  final_speed <- (base_speed * weight_penalty * wind_penalty) / (terrain * weather_multiplier * group_multiplier)
+  final_speed <- pmax(final_speed, 0.5)
+  
+  operational_noise <- rnorm(n_samples, mean = 0, sd = 0.2)
+  march_time <- (distance / final_speed) + operational_noise
+  march_time <- pmax(march_time, 0.5)
+  
+  # Return as a formatted data frame
+  data.frame(
+    Distance_km = round(distance, 2),
+    Elevation_Gain_m = round(elevation, 0),
+    Pack_Weight_kg = round(pack_weight, 1),
+    Terrain_Multiplier = terrain,
+    Weather = weather,
+    Wind_Speed_kmh = round(wind_speed, 1),
+    Group_Size = group_size,
+    March_Time_Hours = round(march_time, 2)
+  )
+}
+
+# Generate the dataset
+df_military <- generate_military_march_data(1000)
+head(df_military)
+```
+
+### The Bayesian Target Encoder (M-Estimate Equivalent)
+
+In R, the most statistically rigorous equivalent to Python's M-Estimate or CatBoost encoding is **Empirical Bayes Target Encoding**. It calculates the mean of the target for each category but applies a Bayesian penalty (shrinkage) toward the global mean for categories with fewer observations.
+
+This completely neutralizes the overfitting risk associated with standard target encoding.
+
+```{r}
+#| echo: false
+
+# Install required packages if not already present
+# install.packages(c("tidymodels", "embed", "car"))
+
+library(ggplot2)
+library(tidymodels)
+library(embed)
+library(car)
+
+# --- Train/Test Split ---
+set.seed(42)
+data_split <- initial_split(df_military, prop = 0.8)
+train_data <- training(data_split)
+test_data <- testing(data_split)
+
+# --- Target Encoding using tidymodels ---
+# step_lencode_bayes automatically handles the smoothing penalty 
+# to prevent target leakage and variance skewness.
+bayes_encoding_recipe <- recipe(March_Time_Hours ~ ., data = train_data) %>%
+  step_lencode_bayes(Weather,outcome = vars(March_Time_Hours))
+
+# 2. Fit (Prep) the encoder using ONLY the training data
+prep_bayes_recipe <- prep(bayes_encoding_recipe, training = train_data)
+
+# 3. Transform (Bake) both training and testing sets
+X_train_encoded_bayes <- bake(prep_bayes_recipe, new_data = NULL)
+X_test_encoded_bayes  <- bake(prep_bayes_recipe, new_data = test_data)
+
+print("--- Sample of Bayesian Encoded Training Data ---")
+head(X_train_encoded_bayes)
+
+# --- Multicollinearity Assessment (VIF) ---
+# VIF is calculated by fitting a linear model first
+cat("\n--- Multicollinearity Assessment (VIF) ---\n")
+vif_model <- lm(March_Time_Hours ~ ., data = X_train_encoded_bayes)
+vif_results <- car::vif(vif_model)
+
+# Format into a clean data frame for readability
+vif_df <- data.frame(
+  Feature = names(vif_results),
+  VIF = unname(vif_results)
+)
+print(vif_df)
+
+
+
+```
+
+Here is the complete, high-performance R script to fit all **7 model architectures** (Linear Regression, Polynomial Regression, SVR, Random Forest, Gradient Boosting, XGBoost, and LightGBM) using the exact parameters from your Python notebook.
+
+```{r}
+
+# 1. Define the required packages
+required_packages <- c("dplyr", "e1071", "ranger", "gbm", "xgboost", "lightgbm")
+
+# 2. Check which packages are not currently installed
+missing_packages <- required_packages[!(required_packages %in% installed.packages()[,"Package"])]
+
+# 3. Install any missing packages automatically
+if (length(missing_packages) > 0) {
+  cat("Installing missing packages:", paste(missing_packages, collapse = ", "), "\n")
+  install.packages(missing_packages, dependencies = TRUE)
+} else {
+  cat("All required packages are already installed.\n")
+}
+
+
+# Load required libraries
+library(dplyr)
+library(e1071)      # Support Vector Regression (SVR)
+library(ranger)     # Fast Random Forest
+library(gbm)        # Gradient Boosting
+library(xgboost)    # XGBoost
+library(lightgbm)   # LightGBM
+
+# Assumes X_train_encoded_bayes and X_test_encoded_bayes are prepared from previous steps
+# Clean dataset setup
+train_data <- X_train_encoded_bayes
+test_data  <- X_test_encoded_bayes
+
+X_train_mat <- as.matrix(select(train_data, -March_Time_Hours))
+y_train_vec <- train_data$March_Time_Hours
+
+X_test_mat  <- as.matrix(select(test_data, -March_Time_Hours))
+y_test_vec  <- test_data$March_Time_Hours
+
+# Function to compute metrics matching Python leaderboard
+evaluate_predictions <- function(model_name, y_true, y_pred, latency_ms, k) {
+  n <- length(y_true)
+  
+  errors   <- y_true - y_pred
+  mae_mins <- mean(abs(errors)) * 60
+  rmse_mins <- sqrt(mean(errors^2)) * 60
+  max_err  <- max(abs(errors))
+  mape_pct <- mean(abs(errors / y_true)) * 100
+  
+  ss_res <- sum(errors^2)
+  ss_tot <- sum((y_true - mean(y_true))^2)
+  r2     <- 1 - (ss_res / ss_tot)
+  adj_r2 <- 1 - ((1 - r2) * (n - 1) / (n - k - 1))
+  
+  data.frame(
+    `Model Architecture` = model_name,
+    `MAE (Mins)`        = round(mae_mins, 1),
+    `RMSE (Mins)`       = round(rmse_mins, 1),
+    `Max Error (Hrs)`   = round(max_err, 2),
+    `MAPE (%)`          = round(mape_pct, 2),
+    `Adj R2`            = round(adj_r2, 4),
+    `Latency (ms)`      = round(latency_ms, 2),
+    check.names         = FALSE
+  )
+}
+
+results <- list()
+num_features <- ncol(X_train_mat)
+
+# -----------------------------------------------------------------------------
+# 1. Linear Regression
+# -----------------------------------------------------------------------------
+start_time <- Sys.time()
+fit_lm <- lm(March_Time_Hours ~ ., data = train_data)
+pred_lm <- predict(fit_lm, newdata = test_data)
+latency <- as.numeric(difftime(Sys.time(), start_time, units = "secs")) * 1000
+
+results[[1]] <- evaluate_predictions("Linear Regression", y_test_vec, pred_lm, latency, num_features)
+
+library(tidymodels)
+
+library(tidymodels)
+
+# -----------------------------------------------------------------------------
+# 2. Polynomial Regression (Degree 2) - WORKFLOW APPROACH
+# -----------------------------------------------------------------------------
+start_time <- Sys.time()
+
+# 1. Define the Recipe
+poly_recipe <- recipe(March_Time_Hours ~ ., data = train_data) %>%
+  step_poly(all_predictors(), degree = 2, options = list(raw = TRUE))
+
+# 2. Define the Model Specification
+lm_spec <- linear_reg() %>% 
+  set_engine("lm")
+
+# 3. Bundle them into a seamless Workflow
+poly_workflow <- workflow() %>%
+  add_recipe(poly_recipe) %>%
+  add_model(lm_spec)
+
+# 4. Fit the workflow (it automatically preps, bakes, and fits!)
+fit_poly_wf <- fit(poly_workflow, data = train_data)
+
+# 5. Evaluate on test set (extracting the prediction vector)
+pred_poly <- predict(fit_poly_wf, new_data = test_data)$.pred
+latency <- as.numeric(difftime(Sys.time(), start_time, units = "secs")) * 1000
+
+results[[2]] <- evaluate_predictions("Polynomial Reg (Degree 2)", y_test_vec, pred_poly, latency, num_features)
+
+# -----------------------------------------------------------------------------
+# 3. Support Vector Regression (SVR - RBF Kernel)
+# -----------------------------------------------------------------------------
+start_time <- Sys.time()
+fit_svr <- svm(
+  March_Time_Hours ~ ., 
+  data = train_data, 
+  kernel = "radial", 
+  cost = 20.0, 
+  epsilon = 0.05, 
+  scale = TRUE
+)
+pred_svr <- predict(fit_svr, newdata = test_data)
+latency <- as.numeric(difftime(Sys.time(), start_time, units = "secs")) * 1000
+
+results[[3]] <- evaluate_predictions("Support Vector Reg (SVR)", y_test_vec, pred_svr, latency, num_features)
+
+# -----------------------------------------------------------------------------
+# 4. Random Forest
+# -----------------------------------------------------------------------------
+start_time <- Sys.time()
+fit_rf <- ranger(
+  March_Time_Hours ~ ., 
+  data = train_data, 
+  num.trees = 150, 
+  max.depth = 10, 
+  mtry = floor(sqrt(num_features)), 
+  seed = 42
+)
+pred_rf <- predict(fit_rf, data = test_data)$predictions
+latency <- as.numeric(difftime(Sys.time(), start_time, units = "secs")) * 1000
+
+results[[4]] <- evaluate_predictions("Random Forest", y_test_vec, pred_rf, latency, num_features)
+
+# -----------------------------------------------------------------------------
+# 5. Gradient Boosting
+# -----------------------------------------------------------------------------
+start_time <- Sys.time()
+set.seed(42)
+fit_gbm <- gbm(
+  March_Time_Hours ~ ., 
+  data = train_data, 
+  distribution = "gaussian", 
+  n.trees = 150, 
+  shrinkage = 0.05, 
+  interaction.depth = 4, 
+  bag.fraction = 0.8
+)
+pred_gbm <- predict(fit_gbm, newdata = test_data, n.trees = 150)
+latency <- as.numeric(difftime(Sys.time(), start_time, units = "secs")) * 1000
+
+results[[5]] <- evaluate_predictions("Gradient Boosting", y_test_vec, pred_gbm, latency, num_features)
+
+
+# -----------------------------------------------------------------------------
+# 6. XGBoost (Updated Syntax)
+# -----------------------------------------------------------------------------
+start_time <- Sys.time()
+
+# 1. Create the DMatrix
+dtrain_xgb <- xgb.DMatrix(data = X_train_mat, label = y_train_vec)
+dtest_xgb  <- xgb.DMatrix(data = X_test_mat)
+
+# 2. Store parameters in a dedicated list
+params_xgb <- list(
+  objective = "reg:squarederror",
+  learning_rate = 0.05,
+  max_depth = 4,
+  subsample = 0.8
+)
+
+set.seed(42)
+
+# 3. Use xgb.train() which safely handles the DMatrix without looking for x and y
+fit_xgb <- xgb.train(
+  params = params_xgb, 
+  data = dtrain_xgb, 
+  nrounds = 150, 
+  verbose = 0
+)
+
+# 4. Predict and evaluate
+pred_xgb <- predict(fit_xgb, newdata = dtest_xgb)
+latency <- as.numeric(difftime(Sys.time(), start_time, units = "secs")) * 1000
+
+results[[6]] <- evaluate_predictions("XGBoost", y_test_vec, pred_xgb, latency, num_features)
+
+
+# -----------------------------------------------------------------------------
+# 7. LightGBM
+# -----------------------------------------------------------------------------
+start_time <- Sys.time()
+dtrain_lgb <- lgb.Dataset(data = X_train_mat, label = y_train_vec)
+
+params_lgb <- list(
+  objective = "regression",
+  learning_rate = 0.05,
+  num_leaves = 15,
+  subsample = 0.8,
+  seed = 42
+)
+
+fit_lgb <- lgb.train(
+  params = params_lgb, 
+  data = dtrain_lgb, 
+  nrounds = 150, 
+  verbose = -1
+)
+pred_lgb <- predict(fit_lgb, X_test_mat)
+latency <- as.numeric(difftime(Sys.time(), start_time, units = "secs")) * 1000
+
+results[[7]] <- evaluate_predictions("LightGBM", y_test_vec, pred_lgb, latency, num_features)
+
+# -----------------------------------------------------------------------------
+# Combined Leaderboard
+# -----------------------------------------------------------------------------
+leaderboard_df <- bind_rows(results) %>%
+  arrange(`MAE (Mins)`)
+
+cat("\n=================================== ALL-MODEL COMPARISON LEADERBOARD ===================================\n")
+print(leaderboard_df)
+cat("========================================================================================================\n")
+
+```
+
+To deploy all of your trained models against the new mission scenarios, we need to apply the exact same `tidymodels` preprocessing (the Bayesian Target Encoder) to the new data, generate predictions from each architecture, and compile them into a unified tactical briefing.
+
+```{r}
+
+library(dplyr)
+library(tidyr)
+
+# 1. Define the new missions (adding baselines for the extra features we trained on)
+new_missions_data <- data.frame(
+  Mission_ID = c('Alpha (Standard Patrol)', 'Bravo (Steep Mountain)', 'Charlie (Mass Company Deployment)'),
+  Distance_km = c(12.5, 8.0, 22.0),
+  Elevation_Gain_m = c(200, 200, 380),
+  Pack_Weight_kg = c(25.0, 25.0, 25.0),    # Standard 25kg gear
+  Terrain_Multiplier = c(1.0, 1.2, 1.0),   # 1.0 = Road, 1.2 = Dirt
+  Weather = c('Sunny', 'Snowy', 'Rainy'),
+  Wind_Speed_kmh = c(10.0, 20.0, 15.0),    # Baseline wind conditions
+  Group_Size = c(25, 12, 80)
+)
+
+# 2. Preprocess the new data using the fitted Bayesian Encoder
+# Drop Mission_ID so the encoder only sees the features it recognizes
+X_new <- select(new_missions_data, -Mission_ID)
+
+# Apply the exact same encoding rules fitted on the training data
+X_new_encoded <- bake(prep_bayes_recipe, new_data = X_new)
+
+# Prepare matrices for XGBoost and LightGBM
+X_new_mat <- as.matrix(X_new_encoded)
+dnew_xgb <- xgb.DMatrix(data = X_new_mat)
+
+# 3. Generate Predictions for ALL models
+predictions <- list(
+  `Linear Regression` = predict(fit_lm, newdata = X_new_encoded),
+  
+  # The workflow handles the polynomial transformations automatically!
+  # We extract the '.pred' column because tidymodels returns a dataframe by default.
+  `Poly Reg (Deg 2)`  = predict(fit_poly_wf, new_data = X_new_encoded)$.pred,
+  
+  `SVR (RBF)`         = predict(fit_svr, newdata = X_new_encoded),
+  `Random Forest`     = predict(fit_rf, data = X_new_encoded)$predictions,
+  `Gradient Boosting` = predict(fit_gbm, newdata = X_new_encoded, n.trees = 150),
+  `XGBoost`           = predict(fit_xgb, newdata = dnew_xgb),
+  `LightGBM`          = predict(fit_lgb, X_new_mat)
+)
+
+# 4. Format the results into a clean, comparative data frame
+# Combine all predictions into a single dataframe
+results_df <- as.data.frame(predictions)
+results_df$Mission_ID <- new_missions_data$Mission_ID
+
+# Pivot the data so we can see Models vs Missions cleanly
+comparison_board <- results_df %>%
+  pivot_longer(
+    cols = -Mission_ID,
+    names_to = "Model",
+    values_to = "Predicted_Hours"
+  ) %>%
+  mutate(
+    # Convert fractional hours to a readable "Xh Ym" format
+    Hours = floor(Predicted_Hours),
+    Minutes = round((Predicted_Hours - Hours) * 60),
+    Formatted_Time = sprintf("%dh %02dm", Hours, Minutes),
+    Predicted_Hours = round(Predicted_Hours, 2)
+  ) %>%
+  select(Mission_ID, Model, Formatted_Time, Predicted_Hours) %>%
+  arrange(Mission_ID, Model)
+
+# 5. Display the Tactical Briefing Output
+cat("\n================================= TACTICAL ROUTE MARCH PREDICTIONS (ALL MODELS) =================================\n")
+for (mission in unique(comparison_board$Mission_ID)) {
+  cat(sprintf("\n[Mission]: %s\n", mission))
+  cat("---------------------------------------------------------------------------------------------------------------\n")
+  
+  mission_data <- filter(comparison_board, Mission_ID == mission)
+  
+  # Print formatting for each model's prediction
+  for (i in 1:nrow(mission_data)) {
+    cat(sprintf("%-20s -> EXPECTED MARCH TIME: ** %-7s ** (Total: %.2f hours)\n", 
+                mission_data$Model[i], 
+                mission_data$Formatted_Time[i], 
+                mission_data$Predicted_Hours[i]))
+  }
+}
+cat("\n=================================================================================================================\n")
+
+```
