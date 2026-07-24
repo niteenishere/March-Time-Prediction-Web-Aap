@@ -6,13 +6,16 @@ library(tidymodels)
 library(embed)
 library(xgboost)
 library(ranger)
+library(e1071)
+library(gbm)
+library(lightgbm)
 
-# Load the saved recipe and best model at startup
-cat("Loading model and recipe...\n")
+# Load the saved recipe and models at startup
+cat("Loading models and recipe...\n")
 bayes_recipe <- readRDS("bayes_recipe.rds")
-best_model_data <- readRDS("best_model.rds")
-model <- best_model_data$model
-model_type <- best_model_data$type
+models_data <- readRDS("all_models.rds")
+models <- models_data$models
+best_model_name <- models_data$best
 
 #* @apiTitle March Time Prediction API
 #* @apiDescription API to predict military route march time based on simulation models
@@ -56,21 +59,35 @@ function(distance = 10, elevation = 100, packWeight = 25, terrain = 1.0, weather
   
   # Preprocess the data using the saved Bayesian recipe
   encoded_data <- bake(bayes_recipe, new_data = new_data)
+  new_mat <- as.matrix(encoded_data)
   
-  # Generate prediction based on the selected model architecture
-  pred_hours <- 0
+  predictions <- list()
   
-  if (model_type == "xgboost") {
-    new_mat <- as.matrix(encoded_data)
-    dnew_xgb <- xgb.DMatrix(data = new_mat)
-    pred_hours <- predict(model, newdata = dnew_xgb)
-  } else if (model_type == "ranger") {
-    pred_hours <- predict(model, data = encoded_data)$predictions
-  }
+  # 1. Linear Regression
+  predictions[["Linear Regression"]] <- predict(models[["Linear Regression"]], newdata = encoded_data)
+  
+  # 2. Polynomial Regression
+  predictions[["Polynomial Regression"]] <- predict(models[["Polynomial Regression"]], new_data = encoded_data)$.pred
+  
+  # 3. SVR
+  predictions[["Support Vector Regression"]] <- predict(models[["Support Vector Regression"]], newdata = encoded_data)
+  
+  # 4. Random Forest
+  predictions[["Random Forest"]] <- predict(models[["Random Forest"]], data = encoded_data)$predictions
+  
+  # 5. Gradient Boosting
+  predictions[["Gradient Boosting"]] <- predict(models[["Gradient Boosting"]], newdata = encoded_data, n.trees = 150)
+  
+  # 6. XGBoost
+  dnew_xgb <- xgb.DMatrix(data = new_mat)
+  predictions[["XGBoost"]] <- predict(models[["XGBoost"]], newdata = dnew_xgb)
+  
+  # 7. LightGBM
+  predictions[["LightGBM"]] <- predict(models[["LightGBM"]], new_mat)
   
   # Return JSON response
   list(
-    predicted_time_hours = round(pred_hours, 2),
-    model_used = model_type
+    predictions = predictions,
+    best_model = best_model_name
   )
 }

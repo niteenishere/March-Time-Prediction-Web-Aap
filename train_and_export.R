@@ -1,5 +1,5 @@
 # Install required packages if not already present
-required_packages <- c("dplyr", "tidymodels", "embed", "ranger", "xgboost")
+required_packages <- c("dplyr", "tidymodels", "embed", "ranger", "xgboost", "e1071", "gbm", "lightgbm")
 missing_packages <- required_packages[!(required_packages %in% installed.packages()[,"Package"])]
 if (length(missing_packages) > 0) {
   install.packages(missing_packages, repos="https://cloud.r-project.org")
@@ -10,6 +10,9 @@ library(tidymodels)
 library(embed)
 library(ranger)
 library(xgboost)
+library(e1071)
+library(gbm)
+library(lightgbm)
 
 # 1. Data Generation (from existing script)
 set.seed(42)
@@ -71,7 +74,6 @@ bayes_encoding_recipe <- recipe(March_Time_Hours ~ ., data = train_data) %>%
   step_lencode_bayes(Weather, outcome = vars(March_Time_Hours))
 prep_bayes_recipe <- prep(bayes_encoding_recipe, training = train_data)
 
-# Save the recipe so we can use it in the API
 saveRDS(prep_bayes_recipe, "bayes_recipe.rds")
 
 X_train_encoded <- bake(prep_bayes_recipe, new_data = NULL)
@@ -82,49 +84,70 @@ y_train_vec <- X_train_encoded$March_Time_Hours
 X_test_mat  <- as.matrix(select(X_test_encoded, -March_Time_Hours))
 y_test_vec  <- X_test_encoded$March_Time_Hours
 
-# 4. Train Models
-print("Training Random Forest...")
-fit_rf <- ranger(
-  March_Time_Hours ~ ., 
-  data = X_train_encoded, 
-  num.trees = 150, 
-  max.depth = 10, 
-  seed = 42
-)
-pred_rf <- predict(fit_rf, data = X_test_encoded)$predictions
-mae_rf <- mean(abs(y_test_vec - pred_rf))
+num_features <- ncol(X_train_mat)
+mae_results <- list()
+models <- list()
 
-print("Training XGBoost...")
+# 1. Linear Regression
+fit_lm <- lm(March_Time_Hours ~ ., data = X_train_encoded)
+pred_lm <- predict(fit_lm, newdata = X_test_encoded)
+mae_results[["Linear Regression"]] <- mean(abs(y_test_vec - pred_lm))
+models[["Linear Regression"]] <- fit_lm
+
+# 2. Polynomial Regression (Degree 2)
+poly_recipe <- recipe(March_Time_Hours ~ ., data = X_train_encoded) %>%
+  step_poly(all_predictors(), degree = 2, options = list(raw = TRUE))
+lm_spec <- linear_reg() %>% set_engine("lm")
+poly_workflow <- workflow() %>% add_recipe(poly_recipe) %>% add_model(lm_spec)
+fit_poly_wf <- fit(poly_workflow, data = X_train_encoded)
+pred_poly <- predict(fit_poly_wf, new_data = X_test_encoded)$.pred
+mae_results[["Polynomial Regression"]] <- mean(abs(y_test_vec - pred_poly))
+models[["Polynomial Regression"]] <- fit_poly_wf
+
+# 3. SVR
+fit_svr <- svm(March_Time_Hours ~ ., data = X_train_encoded, kernel = "radial", cost = 20.0, epsilon = 0.05, scale = TRUE)
+pred_svr <- predict(fit_svr, newdata = X_test_encoded)
+mae_results[["Support Vector Regression"]] <- mean(abs(y_test_vec - pred_svr))
+models[["Support Vector Regression"]] <- fit_svr
+
+# 4. Random Forest
+fit_rf <- ranger(March_Time_Hours ~ ., data = X_train_encoded, num.trees = 150, max.depth = 10, mtry = floor(sqrt(num_features)), seed = 42)
+pred_rf <- predict(fit_rf, data = X_test_encoded)$predictions
+mae_results[["Random Forest"]] <- mean(abs(y_test_vec - pred_rf))
+models[["Random Forest"]] <- fit_rf
+
+# 5. Gradient Boosting
+set.seed(42)
+fit_gbm <- gbm(March_Time_Hours ~ ., data = X_train_encoded, distribution = "gaussian", n.trees = 150, shrinkage = 0.05, interaction.depth = 4, bag.fraction = 0.8)
+pred_gbm <- predict(fit_gbm, newdata = X_test_encoded, n.trees = 150)
+mae_results[["Gradient Boosting"]] <- mean(abs(y_test_vec - pred_gbm))
+models[["Gradient Boosting"]] <- fit_gbm
+
+# 6. XGBoost
 dtrain_xgb <- xgb.DMatrix(data = X_train_mat, label = y_train_vec)
 dtest_xgb  <- xgb.DMatrix(data = X_test_mat)
-
-params_xgb <- list(
-  objective = "reg:squarederror",
-  learning_rate = 0.05,
-  max_depth = 4,
-  subsample = 0.8
-)
+params_xgb <- list(objective = "reg:squarederror", learning_rate = 0.05, max_depth = 4, subsample = 0.8)
+set.seed(42)
 fit_xgb <- xgb.train(params = params_xgb, data = dtrain_xgb, nrounds = 150, verbose = 0)
 pred_xgb <- predict(fit_xgb, newdata = dtest_xgb)
-mae_xgb <- mean(abs(y_test_vec - pred_xgb))
+mae_results[["XGBoost"]] <- mean(abs(y_test_vec - pred_xgb))
+models[["XGBoost"]] <- fit_xgb
 
-# 5. Dynamically Choose Best Model
+# 7. LightGBM
+dtrain_lgb <- lgb.Dataset(data = X_train_mat, label = y_train_vec)
+params_lgb <- list(objective = "regression", learning_rate = 0.05, num_leaves = 15, subsample = 0.8, seed = 42)
+fit_lgb <- lgb.train(params = params_lgb, data = dtrain_lgb, nrounds = 150, verbose = -1)
+pred_lgb <- predict(fit_lgb, X_test_mat)
+mae_results[["LightGBM"]] <- mean(abs(y_test_vec - pred_lgb))
+models[["LightGBM"]] <- fit_lgb
+
+# Find Best Model
+best_model_name <- names(mae_results)[which.min(unlist(mae_results))]
+
 cat("\nResults (MAE in Hours):\n")
-cat(sprintf("Random Forest: %.4f\n", mae_rf))
-cat(sprintf("XGBoost:       %.4f\n", mae_xgb))
+print(unlist(mae_results))
+cat(sprintf("\nSelected %s as the best model.\n", best_model_name))
 
-best_model <- NULL
-best_model_name <- ""
-if (mae_xgb <= mae_rf) {
-  cat("\nSelected XGBoost as the best model.\n")
-  best_model <- fit_xgb
-  best_model_name <- "xgboost"
-} else {
-  cat("\nSelected Random Forest as the best model.\n")
-  best_model <- fit_rf
-  best_model_name <- "ranger"
-}
-
-# 6. Export Best Model and Metadata
-saveRDS(list(model = best_model, type = best_model_name), "best_model.rds")
-cat("Successfully exported 'bayes_recipe.rds' and 'best_model.rds'\n")
+# Export All Models
+saveRDS(list(models = models, best = best_model_name), "all_models.rds")
+cat("Successfully exported 'bayes_recipe.rds' and 'all_models.rds'\n")

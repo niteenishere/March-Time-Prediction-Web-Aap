@@ -5,6 +5,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const resultSpeed = document.getElementById('result-speed');
     const resultDifficulty = document.getElementById('result-difficulty');
     const modelNote = document.getElementById('model-note');
+    
+    const allModelsCard = document.getElementById('all-models-card');
+    const modelsList = document.getElementById('models-list');
 
     // API URL - Change this to your deployed API url (e.g., render.com url) once deployed
     const API_URL = 'http://127.0.0.1:8000/predict';
@@ -41,25 +44,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const result = await response.json();
             
-            // Assuming API returns { predicted_time_hours: 5.2, model_used: "xgboost" }
-            displayResult(result.predicted_time_hours, data.distance, `Model: ${result.model_used.toUpperCase()}`);
+            // Assuming API returns { predictions: { "Random Forest": 5.2, ... }, best_model: "XGBoost" }
+            const bestTime = result.predictions[result.best_model];
+            displayBestResult(bestTime, data.distance, `Best Model Selected: ${result.best_model.toUpperCase()}`);
+            displayAllModels(result.predictions, result.best_model);
 
         } catch (error) {
             console.log('API not available, using client-side mathematical fallback.', error);
             // Fallback to JS calculation if API is offline
             const fallbackTime = calculateFallbackTime(data);
-            displayResult(fallbackTime, data.distance, '* Using internal mathematical model fallback (API offline)');
+            displayBestResult(fallbackTime, data.distance, '* Using internal mathematical model fallback (API offline)');
+            allModelsCard.style.display = 'none'; // Hide all models if API is offline
         } finally {
             predictBtn.classList.remove('loading');
             predictBtn.disabled = false;
         }
     });
 
-    function displayResult(hoursDec, distance, noteText) {
-        // Format hours and minutes
+    function formatTime(hoursDec) {
         const hours = Math.floor(hoursDec);
         const minutes = Math.round((hoursDec - hours) * 60);
-        const formattedTime = `${hours}:${minutes.toString().padStart(2, '0')}`;
+        return `${hours}:${minutes.toString().padStart(2, '0')}`;
+    }
+
+    function displayBestResult(hoursDec, distance, noteText) {
+        const formattedTime = formatTime(hoursDec);
         
         // Calculate average speed
         const speed = (distance / hoursDec).toFixed(1);
@@ -94,6 +103,41 @@ document.addEventListener('DOMContentLoaded', () => {
             
             container.style.transform = 'scale(1)';
         }, 300);
+    }
+
+    function displayAllModels(predictions, bestModelName) {
+        modelsList.innerHTML = '';
+        allModelsCard.style.display = 'block';
+
+        // Sort predictions for nice display, maybe by time or just alphabetical. Let's do alphabetical.
+        const modelNames = Object.keys(predictions).sort();
+
+        modelNames.forEach(model => {
+            const timeDec = predictions[model];
+            const isBest = model === bestModelName;
+            
+            const li = document.createElement('li');
+            if (isBest) li.classList.add('best-model');
+
+            const nameDiv = document.createElement('div');
+            nameDiv.className = 'model-name';
+            nameDiv.textContent = model;
+            
+            if (isBest) {
+                const badge = document.createElement('span');
+                badge.className = 'best-badge';
+                badge.textContent = 'BEST';
+                nameDiv.appendChild(badge);
+            }
+
+            const timeDiv = document.createElement('div');
+            timeDiv.className = 'model-time';
+            timeDiv.textContent = formatTime(timeDec) + ' h';
+
+            li.appendChild(nameDiv);
+            li.appendChild(timeDiv);
+            modelsList.appendChild(li);
+        });
     }
 
     // Mathematical fallback matching the R simulation logic exactly

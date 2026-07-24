@@ -8,6 +8,7 @@
     --border-color: rgba(255, 255, 255, 0.1);
     --input-bg: rgba(15, 23, 42, 0.6);
     --accent: #3b82f6;
+    --highlight: rgba(16, 185, 129, 0.15);
 }
 
 * {
@@ -26,6 +27,7 @@ body {
     align-items: center;
     position: relative;
     overflow-x: hidden;
+    padding: 2rem 0;
 }
 
 .background-overlay {
@@ -42,7 +44,7 @@ body {
 .container {
     width: 100%;
     max-width: 1000px;
-    padding: 2rem;
+    padding: 0 2rem;
     display: flex;
     flex-direction: column;
     gap: 2rem;
@@ -76,6 +78,12 @@ main {
     main {
         grid-template-columns: 1fr;
     }
+}
+
+.right-column {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
 }
 
 .card {
@@ -190,7 +198,7 @@ main {
     display: flex;
     justify-content: center;
     align-items: center;
-    padding: 2rem 0;
+    padding: 1rem 0 2rem 0;
 }
 
 .time-container {
@@ -198,8 +206,8 @@ main {
     background: rgba(15, 23, 42, 0.5);
     padding: 2rem;
     border-radius: 50%;
-    width: 250px;
-    height: 250px;
+    width: 220px;
+    height: 220px;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -210,7 +218,7 @@ main {
 }
 
 .time-value {
-    font-size: 4rem;
+    font-size: 3.5rem;
     font-weight: 700;
     line-height: 1;
     color: var(--primary);
@@ -264,4 +272,55 @@ footer {
     color: var(--text-muted);
     font-size: 0.9rem;
     margin-top: 1rem;
+}
+
+/* All Models List */
+.models-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
+.models-list li {
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    padding: 1rem;
+    border-radius: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transition: all 0.2s ease;
+}
+
+.models-list li.best-model {
+    border-color: var(--primary);
+    background: var(--highlight);
+    box-shadow: 0 0 15px rgba(16, 185, 129, 0.1);
+}
+
+.model-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+}
+
+.best-badge {
+    font-size: 0.7rem;
+    background: var(--primary);
+    color: white;
+    padding: 0.2rem 0.5rem;
+    border-radius: 12px;
+    margin-left: 0.5rem;
+    text-transform: uppercase;
+    font-weight: 700;
+}
+
+.model-time {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--primary);
+}
+
+.models-list li:not(.best-model) .model-time {
+    color: var(--text-main);
 }

@@ -70,29 +70,38 @@
                 </form>
             </div>
 
-            <div class="card result-card" id="result-card">
-                <h2>Prediction Result</h2>
-                
-                <div class="result-display">
-                    <div class="time-container">
-                        <span id="result-time" class="time-value">--:--</span>
-                        <span class="time-label">HOURS</span>
+            <div class="right-column">
+                <div class="card result-card" id="result-card">
+                    <h2>Best Model Prediction</h2>
+                    
+                    <div class="result-display">
+                        <div class="time-container">
+                            <span id="result-time" class="time-value">--:--</span>
+                            <span class="time-label">HOURS</span>
+                        </div>
+                    </div>
+
+                    <div class="metrics-grid">
+                        <div class="metric">
+                            <span class="metric-label">Estimated Speed</span>
+                            <span class="metric-value" id="result-speed">-- km/h</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Difficulty Rating</span>
+                            <span class="metric-value" id="result-difficulty">--</span>
+                        </div>
+                    </div>
+
+                    <div class="info-note" id="model-note">
+                        * Using internal mathematical model fallback. API offline.
                     </div>
                 </div>
 
-                <div class="metrics-grid">
-                    <div class="metric">
-                        <span class="metric-label">Estimated Speed</span>
-                        <span class="metric-value" id="result-speed">-- km/h</span>
-                    </div>
-                    <div class="metric">
-                        <span class="metric-label">Difficulty Rating</span>
-                        <span class="metric-value" id="result-difficulty">--</span>
-                    </div>
-                </div>
-
-                <div class="info-note" id="model-note">
-                    * Using internal mathematical model fallback. API offline.
+                <div class="card all-models-card" id="all-models-card" style="display: none;">
+                    <h2>All Predictions (7 Models)</h2>
+                    <ul id="models-list" class="models-list">
+                        <!-- Model results will be injected here via JS -->
+                    </ul>
                 </div>
             </div>
         </main>
